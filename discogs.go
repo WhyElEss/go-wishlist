@@ -23,7 +23,7 @@ type discogsAPI struct {
 }
 
 // The API asks for a User-Agent that names the application.
-const discogsUA = "WishlistBot/1.0 +https://github.com/WhyElEss/wishlist"
+const discogsUA = "WishlistBot/1.0 +https://github.com/WhyElEss/go-wishlist"
 
 func isDiscogs(u *url.URL) bool {
 	if u == nil {

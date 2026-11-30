@@ -1,3 +1,3 @@
-module github.com/WhyElEss/wishlist
+module github.com/WhyElEss/go-wishlist
 
 go 1.26

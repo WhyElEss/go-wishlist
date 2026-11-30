@@ -1,6 +1,6 @@
 # Lives on the host next to .env. The image is built straight from GitHub,
 # from one exact commit so the code and its VERSION match:
-#   REF=$(git ls-remote https://github.com/WhyElEss/wishlist.git main | cut -f1)
+#   REF=$(git ls-remote https://github.com/WhyElEss/go-wishlist.git main | cut -f1)
 #   WISHLIST_REF=$REF docker compose build --build-arg VERSION=${REF:0:7} && docker compose up -d
 name: wishlist
 
@@ -8,7 +8,7 @@ services:
   wishlist:
     build:
       # A full commit id (GitHub fetches no abbreviated ones) or a branch.
-      context: https://github.com/WhyElEss/wishlist.git#${WISHLIST_REF:-main}
+      context: https://github.com/WhyElEss/go-wishlist.git#${WISHLIST_REF:-main}
     image: wishlist:local
     container_name: wishlist
     restart: unless-stopped

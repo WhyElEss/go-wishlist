@@ -1,4 +1,4 @@
-# wishlist
+# go-wishlist
 
 A self-hosted gift wishlist with anonymous reservations. One Go binary built only on the standard library, all state in one JSON file, runs in Docker on a Raspberry Pi behind a Cloudflare Tunnel.
 
@@ -108,8 +108,8 @@ The host keeps only `docker-compose.yml` and `.env`; Compose builds the image st
 
 ```bash
 mkdir -p ~/wishlist && cd ~/wishlist
-curl -fsSLO https://raw.githubusercontent.com/WhyElEss/wishlist/main/docker-compose.yml
-curl -fsSL -o .env https://raw.githubusercontent.com/WhyElEss/wishlist/main/.env.example
+curl -fsSLO https://raw.githubusercontent.com/WhyElEss/go-wishlist/main/docker-compose.yml
+curl -fsSL -o .env https://raw.githubusercontent.com/WhyElEss/go-wishlist/main/.env.example
 chmod 600 .env
 docker compose build
 docker compose run --rm -it wishlist hashpw
@@ -126,7 +126,7 @@ The site is at `http://<host>:8095`, the admin panel at `/admin`.
 Update (builds one exact commit, so the code and the version it reports match; the build runs `go vet` and the tests first):
 
 ```bash
-cd ~/wishlist && REF=$(git ls-remote https://github.com/WhyElEss/wishlist.git main | cut -f1) && WISHLIST_REF=$REF docker compose build --build-arg VERSION=${REF:0:7} && docker compose up -d
+cd ~/wishlist && REF=$(git ls-remote https://github.com/WhyElEss/go-wishlist.git main | cut -f1) && WISHLIST_REF=$REF docker compose build --build-arg VERSION=${REF:0:7} && docker compose up -d
 ```
 
 `WISHLIST_REF` must be a full commit id or a branch: Docker cannot fetch an abbreviated commit id from GitHub. On a stop the app finishes requests and emails in flight for up to 25 seconds (`stop_grace_period: 30s` in the Compose file).
