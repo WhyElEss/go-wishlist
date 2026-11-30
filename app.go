@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -29,6 +30,7 @@ type App struct {
 	tpl          map[string]*template.Template
 	reserveLimit *limiter
 	loginLimit   *limiter
+	proxy        *proxyAddrs // nil: PROXY_HOST not set
 	amazon       *amazonUS
 	mail         *mailer
 
@@ -47,9 +49,46 @@ type App struct {
 
 	// ratesBase is the Bank of Canada Valet API (a test server in tests).
 	ratesBase string
+	// ratesRead is when the rates were last read (refreshRatesDue). The
+	// Bank publishes them once a business day, so reading them every hour
+	// gained nothing.
+	ratesRead time.Time
 
 	// imageSizes caches imageSize by file name.
 	imageSizes sync.Map
+
+	// The last test email's address and error, shown on the settings page.
+	mailTestMu  sync.Mutex
+	mailTestTo  string
+	mailTestErr string
+
+	// bg counts background work (jobs, emails being sent) that a shutdown
+	// waits for.
+	bg sync.WaitGroup
+}
+
+// background runs fn in its own goroutine, counted for waitBackground.
+func (a *App) background(fn func()) {
+	a.bg.Add(1)
+	go func() {
+		defer a.bg.Done()
+		fn()
+	}()
+}
+
+// waitBackground waits for the background work to end; false when ctx ends first.
+func (a *App) waitBackground(ctx context.Context) bool {
+	done := make(chan struct{})
+	go func() {
+		a.bg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func newApp(cfg Config) (*App, error) {
@@ -91,6 +130,11 @@ func newApp(cfg Config) (*App, error) {
 		ratesBase: "https://www.bankofcanada.ca/valet",
 	}
 	a.readShop = a.fetchMeta
+	if cfg.TrustProxy && cfg.ProxyHost != "" {
+		a.proxy = &proxyAddrs{host: cfg.ProxyHost, lookup: net.DefaultResolver.LookupHost}
+	} else if cfg.TrustProxy {
+		log.Printf("PROXY_HOST is not set: Cloudflare headers are believed from any client that reaches the port")
+	}
 	return a, nil
 }
 
@@ -159,13 +203,14 @@ func noIndexPath(p string) bool {
 	return p == "/admin" || strings.HasPrefix(p, "/admin/") || strings.HasPrefix(p, "/r/") || strings.HasPrefix(p, "/lang/")
 }
 
-// cacheStatic: files under /static/ are linked with ?v=<version>, so a
-// versioned URL never changes content and is cached for a year; without
-// ?v= (the icons) for a day.
+// cacheStatic: files under /static/ are linked with ?v=<version>, so that
+// URL never changes content and is cached for a year. Any other ?v= (an old
+// page asking for an older version) or none (the icons) gets a day: it is
+// answered with this version's file, which must not stick under that URL.
 func cacheStatic(h http.Handler) http.Handler {
 	day := cacheFor(24*time.Hour, h)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("v") != "" {
+		if r.URL.Query().Get("v") == version {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			h.ServeHTTP(w, r)
 			return
@@ -274,6 +319,9 @@ type base struct {
 	Origin      string
 	OGTitle     string
 	Description string
+	// Canonical is the page's one public address (no query), set only on
+	// the pages search engines may index: the list and a gift's page.
+	Canonical string
 }
 
 // NoIndex: the page carries a robots noindex tag (admin, reservation pages).
@@ -329,7 +377,12 @@ func (a *App) sweeper(ctx context.Context) {
 	}
 }
 
-const reminderBefore = 3 * 24 * time.Hour
+const (
+	reminderBefore = 3 * 24 * time.Hour
+	// maxReminderTries: a reminder whose sending failed is tried again by
+	// the next sweeps (every 10 minutes), this many times in all.
+	maxReminderTries = 3
+)
 
 type reminder struct {
 	email, lang, token, title string
@@ -349,9 +402,13 @@ func (a *App) sweep(now time.Time) {
 					changed = true
 					continue
 				}
-				if r.PurchasedAt == nil && r.Email != "" && !r.ReminderSent &&
+				// ReminderSent is set before sending, so a slow send is not
+				// repeated by the next sweep; a failed one clears it again
+				// (sendReminder), up to maxReminderTries.
+				if r.PurchasedAt == nil && r.Email != "" && !r.ReminderSent && r.ReminderTries < maxReminderTries &&
 					r.ExpiresAt.Sub(now) <= reminderBefore && r.ExpiresAt.Sub(r.CreatedAt) > reminderBefore {
 					r.ReminderSent = true
+					r.ReminderTries++
 					changed = true
 					reminders = append(reminders, reminder{r.Email, r.Lang, r.Token, it.Title, r.ExpiresAt})
 				}
@@ -372,7 +429,7 @@ func (a *App) sweep(now time.Time) {
 		a.notify("expired", title)
 	}
 	for _, rm := range reminders {
-		go a.sendReminder(rm)
+		a.background(func() { a.sendReminder(rm) })
 	}
 }
 
@@ -382,6 +439,13 @@ func (a *App) sendReminder(rm reminder) {
 	body := tf(rm.lang, "mail_reminder_body", rm.title, a.siteHost(), formatDate(rm.lang, rm.expires), link)
 	if err := a.mail.send(rm.email, subject, body); err != nil {
 		log.Printf("reminder mail: %v", err)
+		a.store.update(func(d *Data) error {
+			if _, res := d.findReservation(rm.token); res != nil {
+				res.ReminderSent = false
+				return nil
+			}
+			return errNoChange
+		})
 	}
 }
 

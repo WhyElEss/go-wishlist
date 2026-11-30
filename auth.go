@@ -83,7 +83,7 @@ func loadSessionKey(path string) ([]byte, error) {
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
-	return b, os.WriteFile(path, b, 0o600)
+	return b, writeFileAtomic(path, b, 0o600)
 }
 
 func (a *App) signSession(exp time.Time) string {

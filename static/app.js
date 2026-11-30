@@ -48,12 +48,33 @@ document.addEventListener("click", (e) => {
     return;
   }
   const tab = e.target.closest("[data-region]");
-  if (tab) {
-    document.querySelectorAll("[data-region]").forEach((t) => t.classList.toggle("active", t === tab));
-    document.querySelectorAll("[data-region-panel]").forEach((p) => {
-      p.hidden = p.dataset.regionPanel !== tab.dataset.region;
-    });
-  }
+  if (tab) selectTab(tab);
+});
+
+// Address tabs (WAI-ARIA tabs pattern): the chosen tab is selected and the
+// only one in the Tab order; Left/Right, Home/End move between tabs.
+function selectTab(tab) {
+  document.querySelectorAll("[data-region]").forEach((t) => {
+    const on = t === tab;
+    t.classList.toggle("active", on);
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    t.tabIndex = on ? 0 : -1;
+  });
+  document.querySelectorAll("[data-region-panel]").forEach((p) => {
+    p.hidden = p.dataset.regionPanel !== tab.dataset.region;
+  });
+}
+document.addEventListener("keydown", (e) => {
+  const tab = e.target.closest && e.target.closest('[role="tab"]');
+  if (!tab) return;
+  const tabs = [...tab.parentNode.querySelectorAll('[role="tab"]')];
+  const i = tabs.indexOf(tab);
+  const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  const to = tabs[(next + tabs.length) % tabs.length];
+  selectTab(to);
+  to.focus();
 });
 
 // Drag rows of the admin list by their .drag handle (mouse or touch), or move
@@ -181,8 +202,20 @@ document.addEventListener("click", (e) => {
       else if (i >= 0 && i < bodies.length - 1) head(bodies[i + 1]).after(row);
     }
     handle.focus();
+    announce(row);
     save();
   });
+
+  // Screen readers hear where the row went: gift, list, place in the list.
+  const status = document.getElementById("order-status");
+  function announce(row) {
+    if (!status) return;
+    const list = head(row.parentNode).textContent.trim();
+    const place = ids(row.parentNode).indexOf(row.dataset.id) + 1;
+    const title = row.querySelector("td a") ? row.querySelector("td a").textContent.trim() : "";
+    let n = 0;
+    status.textContent = status.dataset.moved.replace(/%[sd]/g, () => [title, list, place][n++]);
+  }
 })();
 
 // The reserve button stays disabled until the required email looks valid.

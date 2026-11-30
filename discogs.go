@@ -82,9 +82,12 @@ func (d *discogsAPI) fetchListing(ctx context.Context, u *url.URL, id string) (M
 		}{l.Release.Artist})
 	}
 	m := Meta{Title: it.name(), Image: it.image(), FinalURL: u, Format: formatFromDescription(l.Release.Format)}
-	// A sold or withdrawn listing keeps the last known price.
+	// A sold or withdrawn listing has no price any more: showing the last
+	// one would be Discogs data older than the API terms allow.
 	if l.Status == "For Sale" && l.Price.Value > 0 {
 		m.Price, m.Currency = formatAmount(l.Price.Value), l.Price.Currency
+	} else {
+		m.NoOffer = true
 	}
 	return m, nil
 }
@@ -96,7 +99,7 @@ func (d *discogsAPI) get(ctx context.Context, path string, v any) error {
 	}
 	req.Header.Set("User-Agent", discogsUA)
 	req.Header.Set("Accept", "application/json")
-	resp, err := d.client.Do(req)
+	resp, err := doRetry(d.client, req)
 	if err != nil {
 		return err
 	}
@@ -192,15 +195,23 @@ func (d *discogsAPI) fetchMeta(ctx context.Context, u *url.URL) (Meta, error) {
 				Currency string  `json:"currency"`
 			} `json:"lowest_price"`
 		}
-		if err := d.get(ctx, "/marketplace/stats/"+id+"?curr_abbr=USD", &st); err == nil && st.LowestPrice != nil {
-			m.Price, m.Currency = formatAmount(st.LowestPrice.Value), st.LowestPrice.Currency
+		// A failed stats call says nothing about offers: the price is left
+		// unread (and the stored one ages out, see discogsMaxAge).
+		if err := d.get(ctx, "/marketplace/stats/"+id+"?curr_abbr=USD", &st); err == nil {
+			if st.LowestPrice != nil && st.LowestPrice.Value > 0 {
+				m.Price, m.Currency = formatAmount(st.LowestPrice.Value), st.LowestPrice.Currency
+			} else {
+				m.NoOffer = true
+			}
 		}
 	case "master":
 		// Masters have no stats call. Their lowest_price matched the USD
 		// stats of the same release when measured (8.0 = 8.0 USD), so it is
 		// taken as USD.
-		if it.LowestPrice != nil {
+		if it.LowestPrice != nil && *it.LowestPrice > 0 {
 			m.Price, m.Currency = formatAmount(*it.LowestPrice), "USD"
+		} else {
+			m.NoOffer = true
 		}
 	}
 	return m, nil

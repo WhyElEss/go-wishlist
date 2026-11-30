@@ -19,3 +19,9 @@
   </details>
 </div>
 {{end}}
+
+{{/* Discogs' API terms: "Data provided by Discogs" right next to the data,
+     linked to the discogs.com page with it, with nothing (such as nofollow)
+     that stops ranking credit. Lifted above a card's whole-card link. The
+     text is Discogs' own, in every language. */}}
+{{define "credit"}}<a class="data-credit" href="{{.}}" target="_blank" rel="noopener">Data provided by Discogs</a>{{end}}

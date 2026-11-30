@@ -186,7 +186,7 @@ func (a *App) shrinkStoredImages(ctx context.Context) {
 			continue
 		}
 		name := j.id + "-" + newID() + next
-		if err := os.WriteFile(filepath.Join(a.imagesDir, name), b, 0o644); err != nil {
+		if err := writeFileAtomic(filepath.Join(a.imagesDir, name), b, 0o644); err != nil {
 			log.Printf("shrink image %s: %v", j.image, err)
 			after += len(old)
 			continue
@@ -230,19 +230,22 @@ func (a *App) imageSize(name string) (int, int) {
 		s := v.([2]int)
 		return s[0], s[1]
 	}
+	if !reImageName.MatchString(name) {
+		return 0, 0
+	}
+	f, err := os.Open(filepath.Join(a.imagesDir, name))
+	if err != nil {
+		return 0, 0 // not cached: the file may appear later
+	}
+	head := make([]byte, 64<<10)
+	n, _ := f.Read(head)
+	f.Close()
+	head = head[:n]
 	var w, h int
-	if reImageName.MatchString(name) {
-		if f, err := os.Open(filepath.Join(a.imagesDir, name)); err == nil {
-			head := make([]byte, 64<<10)
-			n, _ := f.Read(head)
-			f.Close()
-			head = head[:n]
-			if strings.HasSuffix(name, ".webp") {
-				w, h = webpSize(head)
-			} else if cfg, _, err := image.DecodeConfig(bytes.NewReader(head)); err == nil {
-				w, h = cfg.Width, cfg.Height
-			}
-		}
+	if strings.HasSuffix(name, ".webp") {
+		w, h = webpSize(head)
+	} else if cfg, _, err := image.DecodeConfig(bytes.NewReader(head)); err == nil {
+		w, h = cfg.Width, cfg.Height
 	}
 	a.imageSizes.Store(name, [2]int{w, h})
 	return w, h

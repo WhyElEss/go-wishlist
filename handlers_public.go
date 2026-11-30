@@ -30,7 +30,10 @@ type cardView struct {
 	Got bool
 
 	// Discogs gifts: Mint/NM only; Grading holds the definitions.
-	Discogs   bool
+	Discogs bool
+	// Credit: the data comes from the Discogs API, so "Data provided by
+	// Discogs" links to the gift's discogs.com page (API terms).
+	Credit    bool
 	Grading   grading
 	MineToken string
 
@@ -59,6 +62,7 @@ func makeCard(it *Item, now time.Time, lang string) cardView {
 	}
 	if u, err := url.Parse(it.URL); err == nil && isDiscogs(u) {
 		c.Discogs, c.Grading = true, gradingFor(lang, it.Format)
+		c.Credit = fromDiscogsAPI(it.URL)
 	}
 	return c
 }
@@ -167,6 +171,8 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 		cards[i].ImgW, cards[i].ImgH = a.imageSize(cards[i].Image)
 	}
 	p := indexPage{base: a.base(r, lang, ""), Intro: intro, Cards: cards}
+	// One address for the list: "/?m=cancelled" is the same page.
+	p.Canonical = a.origin(r) + "/"
 	if r.URL.Query().Get("m") == "cancelled" {
 		p.Flash = tr(lang, "cancelled")
 	}
@@ -227,8 +233,11 @@ func (a *App) handleReserveForm(w http.ResponseWriter, r *http.Request) {
 		a.renderMessage(w, r, http.StatusConflict, tr(lang, "unavailable"))
 		return
 	}
+	b := a.base(r, lang, card.Title)
+	b.Canonical = a.origin(r) + "/item/" + card.ID
+	b.Description = card.Title + " — " + card.Site
 	a.render(w, http.StatusOK, "reserve", reservePage{
-		base:         a.base(r, lang, card.Title),
+		base:         b,
 		Card:         card,
 		Days:         days,
 		EmailEnabled: a.mail.enabled(),
@@ -237,10 +246,6 @@ func (a *App) handleReserveForm(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleReserve(w http.ResponseWriter, r *http.Request) {
 	lang := detectLang(r)
-	if !a.reserveLimit.allow(a.clientIP(r)) {
-		a.renderMessage(w, r, http.StatusTooManyRequests, tr(lang, "rate_limited"))
-		return
-	}
 	var email string
 	// With mail configured the email is required: the reservation link only
 	// reaches the guest by mail.
@@ -256,6 +261,12 @@ func (a *App) handleReserve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		email = addr.Address
+	}
+	// Counted after the email check: a mistyped address must not use up
+	// the guest's attempts.
+	if !a.reserveLimit.allow(a.clientIP(r)) {
+		a.renderMessage(w, r, http.StatusTooManyRequests, tr(lang, "rate_limited"))
+		return
 	}
 
 	now := time.Now()
@@ -294,7 +305,7 @@ func (a *App) handleReserve(w http.ResponseWriter, r *http.Request) {
 	a.addMine(w, r, token)
 	a.notify("reserved", title)
 	if email != "" {
-		go a.sendConfirmation(email, lang, token, title, expires)
+		a.background(func() { a.sendConfirmation(email, lang, token, title, expires) })
 	}
 	http.Redirect(w, r, "/r/"+token, http.StatusSeeOther)
 }
@@ -422,6 +433,12 @@ func (a *App) handleCancel(w http.ResponseWriter, r *http.Request) {
 		if it == nil {
 			return errNotFound
 		}
+		// A gift marked as bought stays taken: cancelling then would offer
+		// it to other guests although it is already on its way. The owner
+		// can still release it in the admin panel.
+		if res.PurchasedAt != nil {
+			return errBought
+		}
 		kept := it.Reservations[:0]
 		for _, x := range it.Reservations {
 			if x != res {
@@ -435,6 +452,10 @@ func (a *App) handleCancel(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, errNotFound) {
 		a.dropMine(w, r, token)
 		a.renderMessage(w, r, http.StatusNotFound, tr(lang, "not_found"))
+		return
+	}
+	if errors.Is(err, errBought) {
+		a.renderMessage(w, r, http.StatusConflict, tr(lang, "cancel_bought"))
 		return
 	}
 	if err != nil {

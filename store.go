@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ var (
 	errNotFound    = errors.New("not found")
 	errUnavailable = errors.New("unavailable")
 	errNoChange    = errors.New("no change")
+	errBought      = errors.New("already bought")
 )
 
 type Settings struct {
@@ -137,6 +139,8 @@ type Reservation struct {
 	ExpiresAt    time.Time  `json:"expires_at"`
 	PurchasedAt  *time.Time `json:"purchased_at,omitempty"`
 	ReminderSent bool       `json:"reminder_sent,omitempty"`
+	// ReminderTries counts attempts to send the reminder (maxReminderTries).
+	ReminderTries int `json:"reminder_tries,omitempty"`
 
 	// LinkEmailed: the guest left an email, so the reservation link went to
 	// their inbox. Unlike Email it stays after the gift is marked as bought.
@@ -330,23 +334,43 @@ func (s *Store) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	return writeFileAtomic(s.path, b, 0o600)
+}
+
+// syncDir makes a rename in dir durable: after a power cut the old file could
+// come back otherwise.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(b); err != nil {
-		f.Close()
+	defer d.Close()
+	return d.Sync()
+}
+
+// writeFileAtomic writes b to path through a temporary file (fsynced) and a
+// rename, so a crash never leaves half a file under the name.
+func writeFileAtomic(path string, b []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	if err != nil {
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		f.Close()
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
 		return err
 	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return syncDir(filepath.Dir(path))
 }
 
 // view runs fn under the lock. fn must copy out whatever it needs.

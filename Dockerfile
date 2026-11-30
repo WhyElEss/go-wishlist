@@ -8,10 +8,15 @@ COPY *.go ./
 COPY templates ./templates
 COPY static ./static
 ARG VERSION=docker
+# The tests run here too: the image is built on the server straight from
+# GitHub, and a commit whose tests fail must not become the image.
 RUN go vet ./... && \
+    CGO_ENABLED=0 go test -count=1 ./... && \
     CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=${VERSION}" -trimpath -o /out/wishlist .
 
-FROM alpine:3.21
+# Alpine 3.24 is supported until 2028-06-01 (alpinelinux.org/releases;
+# 3.21 ended on 2026-11-01).
+FROM alpine:3.24
 # ca-certificates: TLS to shops; tzdata: TZ= for dates and logs; curl: reads
 # amazon.ca pages, which answer Go's HTTP client with a stub page.
 RUN apk add --no-cache ca-certificates tzdata curl

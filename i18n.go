@@ -72,6 +72,7 @@ var messages = map[string]map[string]string{
 		"cancel":                "Отменить бронь",
 		"confirm_cancel":        "Точно отменить? Подарок снова станет доступен другим.",
 		"cancelled":             "Бронь отменена.",
+		"cancel_bought":         "Этот подарок уже отмечен как купленный, поэтому бронь отменить нельзя. Если это ошибка, напишите владельцу списка.",
 		"not_found":             "Ссылка недействительна: бронь отменена или истекла.",
 		"item_not_found":        "Такого подарка в списке нет.",
 		"unavailable":           "Увы, этот подарок только что забронировал кто-то другой.",
@@ -146,6 +147,7 @@ var messages = map[string]map[string]string{
 		"cancel":                "Cancel reservation",
 		"confirm_cancel":        "Cancel for sure? The gift will become available to others.",
 		"cancelled":             "Reservation cancelled.",
+		"cancel_bought":         "This gift is already marked as bought, so the reservation cannot be cancelled. If that is a mistake, please write to the list owner.",
 		"not_found":             "This link is no longer valid: the reservation was cancelled or has expired.",
 		"item_not_found":        "There is no such gift on the list.",
 		"unavailable":           "Sorry, someone else has just reserved this gift.",
@@ -211,9 +213,26 @@ func formatPrice(price, currency string) string {
 	return strings.TrimSpace(price + " " + currency)
 }
 
+// discogsMaxAge: Discogs' API Terms of Use (last updated 2025-05-27) forbid
+// showing API content "more than six (6) hours older than the information"
+// on discogs.com, to any audience.
+const discogsMaxAge = 6 * time.Hour
+
+// fromDiscogsAPI reports whether the gift's data is read from the Discogs API
+// (a master, release or listing link), so the API's terms apply to it.
+func fromDiscogsAPI(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || !isDiscogs(u) {
+		return false
+	}
+	_, _, ok := discogsRef(u)
+	return ok
+}
+
 // itemPrice is the price as visitors see it. A Discogs master or release has
 // no shop price, only the cheapest marketplace offer, so it reads "from
-// $8.00"; a single listing has a fixed price.
+// $8.00"; a single listing has a fixed price. A Discogs price not read from
+// the API in the last six hours is not shown (discogsMaxAge).
 func itemPrice(it *Item, lang string) string {
 	if it.Unavailable {
 		return tr(lang, "shop_unavailable")
@@ -222,8 +241,12 @@ func itemPrice(it *Item, lang string) string {
 	if p == "" {
 		return ""
 	}
-	if u, err := url.Parse(it.URL); err == nil && isDiscogs(u) {
-		if kind, _, ok := discogsRef(u); ok && kind != "listing" {
+	if fromDiscogsAPI(it.URL) {
+		if it.PriceCheckedAt == nil || time.Since(*it.PriceCheckedAt) > discogsMaxAge {
+			return ""
+		}
+		u, _ := url.Parse(it.URL)
+		if kind, _, _ := discogsRef(u); kind != "listing" {
 			return tr(lang, "price_from") + " " + p
 		}
 	}

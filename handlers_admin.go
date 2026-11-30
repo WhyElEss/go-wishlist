@@ -86,6 +86,9 @@ func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
 type adminRow struct {
 	ID, Title, Image, PriceText, Site, RegionText, Status, ReservedText string
 	Priority, Quantity                                                  int
+	// Credit: Discogs API data, shown with "Data provided by Discogs".
+	URL    string
+	Credit bool
 }
 
 type adminPage struct {
@@ -120,6 +123,8 @@ func (a *App) handleAdmin(w http.ResponseWriter, r *http.Request) {
 				Status:     it.Status,
 				Priority:   it.Priority,
 				Quantity:   it.Quantity,
+				URL:        it.URL,
+				Credit:     fromDiscogsAPI(it.URL),
 			}
 			if live, bought := it.reserved(now); live > 0 {
 				row.ReservedText = tf(lang, "adm_reserved", live, it.Quantity)
@@ -273,7 +278,7 @@ func (a *App) saveImage(ctx context.Context, itemID, src, referer string) (strin
 		return "", err
 	}
 	name := itemID + "-" + newID() + ext
-	if err := os.WriteFile(filepath.Join(a.imagesDir, name), b, 0o644); err != nil {
+	if err := writeFileAtomic(filepath.Join(a.imagesDir, name), b, 0o644); err != nil {
 		return "", err
 	}
 	return name, nil
@@ -311,7 +316,7 @@ func (a *App) handleAdd(w http.ResponseWriter, r *http.Request) {
 	if it.Region == "" {
 		it.Region = detectRegion(meta.FinalURL) // short links such as a.co
 	}
-	if meta.Price != "" {
+	if meta.Price != "" || meta.NoOffer {
 		it.PriceCheckedAt = &now
 	}
 	it.Unavailable = meta.Unavailable
@@ -543,7 +548,7 @@ func (a *App) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		if it == nil {
 			return errNotFound
 		}
-		if meta.Price != "" {
+		if meta.Price != "" || meta.NoOffer {
 			it.Price, it.Currency = meta.Price, meta.Currency
 			now := time.Now()
 			it.PriceCheckedAt = &now
@@ -637,15 +642,22 @@ func (a *App) handleSettingsForm(w http.ResponseWriter, r *http.Request) {
 		MailEnabled: a.mail.enabled(),
 		BaseURL:     a.cfg.BaseURL,
 	}
-	// ?mailerr= is "off", "bad_to" or the SMTP server's own error text.
-	if e := r.URL.Query().Get("mailerr"); e != "" {
-		if e == "off" || e == "bad_to" {
-			e = tr(p.Lang, "mail_err_"+e)
+	// ?mailerr= is "off", "bad_to" or "smtp" (the server's own text is kept
+	// in the app, not in the URL, so a link cannot put words on this page);
+	// ?mailok=1 shows the address of the last test that went through.
+	a.mailTestMu.Lock()
+	lastErr, lastTo := a.mailTestErr, a.mailTestTo
+	a.mailTestMu.Unlock()
+	switch e := r.URL.Query().Get("mailerr"); e {
+	case "off", "bad_to":
+		p.Error = tf(p.Lang, "mail_err", tr(p.Lang, "mail_err_"+e))
+	case "smtp":
+		if lastErr != "" {
+			p.Error = tf(p.Lang, "mail_err", lastErr)
 		}
-		p.Error = tf(p.Lang, "mail_err", e)
 	}
-	if to := r.URL.Query().Get("mailok"); to != "" {
-		p.Flash = tf(p.Lang, "mail_test_ok", a.cfg.SMTPHost, to)
+	if r.URL.Query().Get("mailok") != "" && lastTo != "" && lastErr == "" {
+		p.Flash = tf(p.Lang, "mail_test_ok", a.cfg.SMTPHost, lastTo)
 	}
 	p.MailFrom = a.cfg.SMTPFrom
 	a.store.view(func(d *Data) { p.Settings = d.Settings })
@@ -723,11 +735,17 @@ func (a *App) handleMailTest(w http.ResponseWriter, r *http.Request) {
 	lang := detectLang(r)
 	subject, body := a.confirmationMail(lang, a.cfg.BaseURL+"/", tr(lang, "sample_gift"), time.Now().AddDate(0, 0, days))
 	err = a.mail.send(to.Address, subject, body)
+	a.mailTestMu.Lock()
+	a.mailTestTo, a.mailTestErr = to.Address, ""
+	if err != nil {
+		a.mailTestErr = err.Error()
+	}
+	a.mailTestMu.Unlock()
 	if err != nil {
 		log.Printf("mail test to %s: %v", to.Address, err)
-		http.Redirect(w, r, "/admin/settings?mailerr="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/settings?mailerr=smtp", http.StatusSeeOther)
 		return
 	}
 	log.Printf("mail test to %s: accepted by %s", to.Address, a.cfg.SMTPHost)
-	http.Redirect(w, r, "/admin/settings?mailok="+url.QueryEscape(to.Address), http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/settings?mailok=1", http.StatusSeeOther)
 }

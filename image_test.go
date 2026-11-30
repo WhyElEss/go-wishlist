@@ -189,7 +189,7 @@ func TestIndexingHeaders(t *testing.T) {
 	if resp.Header.Get("Strict-Transport-Security") != "" {
 		t.Error("HSTS over plain HTTP")
 	}
-	resp, _ = http.Get(srv.URL + "/static/style.css?v=abc")
+	resp, _ = http.Get(srv.URL + "/static/style.css?v=" + version)
 	resp.Body.Close()
 	if cc := resp.Header.Get("Cache-Control"); !strings.Contains(cc, "max-age=31536000") {
 		t.Errorf("versioned static: %q", cc)

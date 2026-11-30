@@ -43,6 +43,10 @@ type Meta struct {
 	Unavailable bool
 	// Format is vinyl, cd or cassette when the shop says so (Discogs).
 	Format string
+	// NoOffer: the Discogs API answered and nothing is for sale (no
+	// marketplace offer, or the listing is sold or withdrawn). The stored
+	// price is then out of date and is cleared.
+	NoOffer bool
 
 	stock string // stockIn, stockOut or "" while parsing; decides Unavailable
 	sku   string // schema.org Product sku, keys the shop's own stock data
@@ -56,7 +60,7 @@ const (
 func (m Meta) complete() bool { return m.Title != "" && m.Image != "" && m.Price != "" }
 
 func (m Meta) missing() []string {
-	if m.Unavailable {
+	if m.Unavailable || m.NoOffer {
 		m.Price = "-" // no price is expected while the shop does not sell it
 	}
 	var out []string
@@ -141,43 +145,122 @@ var curlPath, _ = exec.LookPath("curl")
 const curlMark = "\n--curl-status--"
 
 // curlPage is fetchPage done by curl, for shops that answer Go's HTTP client
-// differently (amazon.ca).
+// differently (amazon.ca). A 429/5xx answer or a failed run is tried once
+// more, as in doRetry.
 func curlPage(ctx context.Context, raw, ua string) (string, *url.URL, error) {
+	page, final, wait, err := curlOnce(ctx, raw, ua)
+	if wait < 0 {
+		return page, final, err
+	}
+	select {
+	case <-ctx.Done():
+		return "", nil, err
+	case <-time.After(wait):
+	}
+	page, final, _, err = curlOnce(ctx, raw, ua)
+	return page, final, err
+}
+
+// curlOnce runs curl once; wait >= 0 means the attempt may be repeated after
+// that pause.
+func curlOnce(ctx context.Context, raw, ua string) (page string, final *url.URL, wait time.Duration, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, curlPath, "-sS", "-L", "--max-redirs", "10", "--compressed",
 		"-A", ua,
 		"-H", "Accept: text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
 		"-H", "Accept-Language: en-US,en;q=0.9",
-		"-w", curlMark+"%{http_code} %{url_effective}",
+		"-w", curlMark+"%{http_code} %{url_effective} %header{retry-after}",
 		"--url", raw)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return "", nil, fmt.Errorf("curl: %v: %s", err, strings.TrimSpace(stderr.String()))
+		wait = -1
+		if ctx.Err() == nil {
+			wait = retryWait
+		}
+		return "", nil, wait, fmt.Errorf("curl: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	i := bytes.LastIndex(out, []byte(curlMark))
 	if i < 0 {
-		return "", nil, errors.New("curl: no status line")
+		return "", nil, -1, errors.New("curl: no status line")
 	}
-	var code int
-	var effective string
-	if _, err := fmt.Sscanf(string(out[i+len(curlMark):]), "%d %s", &code, &effective); err != nil {
-		return "", nil, fmt.Errorf("curl: status line: %w", err)
+	// "<status> <final URL> <Retry-After or nothing>": neither field has spaces.
+	f := strings.Fields(string(out[i+len(curlMark):]))
+	if len(f) < 2 {
+		return "", nil, -1, fmt.Errorf("curl: status line %q", out[i+len(curlMark):])
 	}
-	if code >= 400 {
-		return "", nil, fmt.Errorf("HTTP %d", code)
-	}
-	final, err := url.Parse(effective)
+	status, err := strconv.Atoi(f[0])
 	if err != nil {
-		return "", nil, err
+		return "", nil, -1, fmt.Errorf("curl: status line: %w", err)
+	}
+	if status >= 400 {
+		retryAfter := ""
+		if len(f) > 2 {
+			retryAfter = f[2]
+		}
+		return "", nil, retryDelay(status, retryAfter), fmt.Errorf("HTTP %d", status)
+	}
+	final, err = url.Parse(f[1])
+	if err != nil {
+		return "", nil, -1, err
 	}
 	body := out[:i]
 	if len(body) > maxPageBytes {
 		body = body[:maxPageBytes]
 	}
-	return string(body), final, nil
+	return string(body), final, -1, nil
+}
+
+// Shops and APIs sometimes answer 429 (too many requests) or 5xx, or the
+// connection fails; measured: shop.yello.com answered the hourly check with
+// HTTP 429 many times on 2026-11-24/25. Such a request is tried once more
+// after retryWait, or the server's Retry-After (in seconds) up to
+// maxRetryWait.
+var (
+	retryWait    = 5 * time.Second
+	maxRetryWait = 30 * time.Second
+)
+
+// retryDelay is how long to wait before repeating a request that got status;
+// -1 when it should not be repeated.
+func retryDelay(status int, retryAfter string) time.Duration {
+	if status != http.StatusTooManyRequests && (status < 500 || status > 504) {
+		return -1
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && n >= 0 {
+		return min(time.Duration(n)*time.Second, maxRetryWait)
+	}
+	return retryWait
+}
+
+// doRetry sends a GET request, once more after a pause when it failed in a
+// way worth repeating (retryDelay, or a network error).
+func doRetry(c *http.Client, req *http.Request) (*http.Response, error) {
+	resp, err := c.Do(req)
+	wait := time.Duration(-1)
+	switch {
+	case err != nil:
+		if req.Context().Err() == nil {
+			wait = retryWait
+		}
+	default:
+		wait = retryDelay(resp.StatusCode, resp.Header.Get("Retry-After"))
+	}
+	if wait < 0 {
+		return resp, err
+	}
+	if resp != nil {
+		io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
+	}
+	select {
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	case <-time.After(wait):
+	}
+	return c.Do(req.Clone(req.Context()))
 }
 
 func fetchPage(ctx context.Context, c *http.Client, raw, ua string) (string, *url.URL, error) {
@@ -188,7 +271,7 @@ func fetchPage(ctx context.Context, c *http.Client, raw, ua string) (string, *ur
 	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	resp, err := c.Do(req)
+	resp, err := doRetry(c, req)
 	if err != nil {
 		return "", nil, err
 	}

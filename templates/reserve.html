@@ -8,6 +8,7 @@
       <div class="meta">
         {{if .Card.PriceText}}<span class="price{{if .Card.Unavailable}} unavailable{{end}}">{{.Card.PriceText}}</span>{{end}}
         <a class="site" href="{{.Card.URL}}" target="_blank" rel="noopener noreferrer">{{.Card.Site}} ↗</a>
+        {{if .Card.Credit}}{{template "credit" .Card.URL}}{{end}}
       </div>
       {{if .Card.Notes}}<p class="notes">{{.Card.Notes}}</p>{{end}}
     </div>

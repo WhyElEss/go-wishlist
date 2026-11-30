@@ -9,6 +9,7 @@
       <div class="meta">
         {{if .Card.PriceText}}<span class="price{{if .Card.Unavailable}} unavailable{{end}}">{{.Card.PriceText}}</span>{{end}}
         <span class="site">{{.Card.Site}}</span>
+        {{if .Card.Credit}}{{template "credit" .Card.URL}}{{end}}
       </div>
       {{if .Card.Notes}}<p class="notes">{{.Card.Notes}}</p>{{end}}
       <a class="btn primary" href="{{.Card.URL}}" target="_blank" rel="noopener noreferrer">{{t .Lang "go_store"}} ↗</a>
@@ -23,12 +24,14 @@
   <p class="ship-note">{{tf .Lang "res_ship_fixed" (region .Lang (index .Regions 0).Code)}}</p>
   {{else}}
   <p class="ship-note">{{t .Lang "res_ship_hint"}}</p>
-  <div class="tabs" role="tablist">
-    {{range .Regions}}<button type="button" class="tab{{if .Active}} active{{end}}" data-region="{{.Code}}">{{region $.Lang .Code}}</button>{{end}}
+  {{/* WAI-ARIA tabs pattern: tablist > tab (aria-selected, aria-controls,
+       roving tabindex, arrow keys in app.js) and a tabpanel per address. */}}
+  <div class="tabs" role="tablist" aria-label="{{t .Lang "res_ship_to"}}">
+    {{range .Regions}}<button type="button" role="tab" id="tab-{{.Code}}" aria-controls="panel-{{.Code}}" aria-selected="{{if .Active}}true{{else}}false{{end}}" tabindex="{{if .Active}}0{{else}}-1{{end}}" class="tab{{if .Active}} active{{end}}" data-region="{{.Code}}">{{region $.Lang .Code}}</button>{{end}}
   </div>
   {{end}}
   {{range .Regions}}
-  <div class="address" data-region-panel="{{.Code}}"{{if not .Active}} hidden{{end}}>
+  <div class="address" data-region-panel="{{.Code}}"{{if not $.FixedRegion}} role="tabpanel" id="panel-{{.Code}}" aria-labelledby="tab-{{.Code}}"{{end}}{{if not .Active}} hidden{{end}}>
     {{if .Fields}}
       <div class="addr-grid">
         {{range .Fields}}
@@ -64,10 +67,11 @@
   </div>
 
   <div class="actions">
+    {{/* Once bought, the reservation can no longer be cancelled (handleCancel). */}}
     {{if not .Purchased}}
     <form method="post" action="/r/{{.Token}}/purchased"><button class="btn primary">{{t .Lang "mark_purchased"}}</button></form>
-    {{end}}
     <form method="post" action="/r/{{.Token}}/cancel" data-confirm="{{t .Lang "confirm_cancel"}}"><button class="btn danger">{{t .Lang "cancel"}}</button></form>
+    {{end}}
   </div>
 </section>
 {{end}}

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDiscogsRef(t *testing.T) {
@@ -66,6 +67,7 @@ func TestDiscogsFetch(t *testing.T) {
 
 	_, app := newTestApp(t)
 	app.discogs.base = api.URL
+	fresh := time.Now()
 
 	m, err := app.fetchMeta(context.Background(), "https://www.discogs.com/master/239695-Various-The-Casablanca-Records-Story")
 	if err != nil {
@@ -90,7 +92,7 @@ func TestDiscogsFetch(t *testing.T) {
 	if m.Title != "Donna Summer – Love To Love You Baby" || m.Price != "8.50" || m.Currency != "USD" {
 		t.Errorf("sell/release: %+v", m)
 	}
-	if got := itemPrice(&Item{URL: "https://www.discogs.com/sell/release/201415", Price: "8.50", Currency: "USD"}, "en"); got != "from $8.50" {
+	if got := itemPrice(&Item{URL: "https://www.discogs.com/sell/release/201415", Price: "8.50", Currency: "USD", PriceCheckedAt: &fresh}, "en"); got != "from $8.50" {
 		t.Errorf("sell/release price = %q, want a from-price", got)
 	}
 
@@ -101,11 +103,11 @@ func TestDiscogsFetch(t *testing.T) {
 	if m.Title != "Army Of Lovers – Massive Luxury Overdose (Ultimate Edition)" || m.Image != "https://i.example/aol.jpg" || m.Price != "169.99" || m.Currency != "USD" || m.Format != formatVinyl {
 		t.Errorf("listing: %+v", m)
 	}
-	if got := itemPrice(&Item{URL: "https://www.discogs.com/shop/item/3170084632", Price: "169.99", Currency: "USD"}, "en"); got != "$169.99" {
+	if got := itemPrice(&Item{URL: "https://www.discogs.com/shop/item/3170084632", Price: "169.99", Currency: "USD", PriceCheckedAt: &fresh}, "en"); got != "$169.99" {
 		t.Errorf("listing price = %q, want a plain price", got)
 	}
 
-	it := &Item{URL: "https://www.discogs.com/master/239695", Price: "8.00", Currency: "USD"}
+	it := &Item{URL: "https://www.discogs.com/master/239695", Price: "8.00", Currency: "USD", PriceCheckedAt: &fresh}
 	if got := itemPrice(it, "en"); got != "from $8.00" {
 		t.Errorf("itemPrice en = %q", got)
 	}

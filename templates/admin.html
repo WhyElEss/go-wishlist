@@ -20,10 +20,12 @@
      one marks it "already have", out of them clears that; any drag switches
      the order to manual. */}}
 {{$cols := 8}}
+{{/* app.js says here where a row moved with the arrow keys went. */}}
+<p class="sr-only" id="order-status" role="status" data-moved="{{t .Lang "moved_to"}}"></p>
 <div class="tablewrap">
 <table class="items" data-sortable="/admin/order">
   <thead><tr>
-    <th><span class="sr-only">{{t .Lang "col_order"}}</span></th><th></th><th>{{t .Lang "col_item"}}</th><th>{{t .Lang "col_price"}}</th><th>{{t .Lang "col_address"}}</th><th>{{t .Lang "col_qty"}}</th><th>{{t .Lang "col_status"}}</th>
+    <th><span class="sr-only">{{t .Lang "col_order"}}</span></th><th><span class="sr-only">{{t .Lang "col_image"}}</span></th><th>{{t .Lang "col_item"}}</th><th>{{t .Lang "col_price"}}</th><th>{{t .Lang "col_address"}}</th><th>{{t .Lang "col_qty"}}</th><th>{{t .Lang "col_status"}}</th>
     <th>{{t .Lang "col_reservations"}}</th>
   </tr></thead>
   <tbody data-group="hot">
@@ -54,7 +56,7 @@
     <tr class="status-{{.Status}}" data-id="{{.ID}}">
       <td class="handle-cell"><button type="button" class="drag" title="{{t $.Page.Lang "drag_title"}}" aria-label="{{tf $.Page.Lang "drag_label" .Title}}">⋮⋮</button></td>
       <td>{{if .Image}}<img class="mini" src="/img/{{.Image}}" alt="">{{end}}</td>
-      <td><a href="/admin/items/{{.ID}}">{{.Title}}</a><div class="site">{{.Site}}</div></td>
+      <td><a href="/admin/items/{{.ID}}">{{.Title}}</a><div class="site">{{.Site}}{{if .Credit}} · {{template "credit" .URL}}{{end}}</div></td>
       <td>{{.PriceText}}</td>
       <td>{{.RegionText}}</td>
       <td>{{.Quantity}}</td>

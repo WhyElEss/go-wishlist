@@ -17,6 +17,10 @@ type Config struct {
 	// TrustProxy makes the app read the client IP and country from the
 	// Cloudflare headers (CF-Connecting-IP, CF-IPCountry).
 	TrustProxy bool
+	// ProxyHost is the tunnel's container name (cloudflared-<name>). When
+	// set, the Cloudflare headers are only believed on requests from that
+	// host, not from LAN clients using the published port.
+	ProxyHost string
 
 	// NotifyEmail receives the owner's reservation notices; empty means
 	// the SMTP_FROM address.
@@ -43,6 +47,7 @@ func loadConfig() (Config, error) {
 		AdminHash:   env("ADMIN_PASSWORD_HASH", ""),
 		BaseURL:     strings.TrimRight(env("BASE_URL", ""), "/"),
 		TrustProxy:  env("TRUST_PROXY_HEADERS", "true") != "false",
+		ProxyHost:   env("PROXY_HOST", ""),
 		NotifyEmail: env("NOTIFY_EMAIL", ""),
 		SMTPHost:    env("SMTP_HOST", ""),
 		SMTPPort:    env("SMTP_PORT", "587"),

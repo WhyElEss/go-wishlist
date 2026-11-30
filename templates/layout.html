@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {{if .NoIndex}}<meta name="robots" content="noindex, nofollow">
 {{end}}<title>{{.PageTitle}}</title>
+{{if .Canonical}}<link rel="canonical" href="{{.Canonical}}">
+{{end}}
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -15,7 +17,7 @@
 <meta property="og:site_name" content="{{.OGTitle}}">
 <meta property="og:title" content="{{.OGTitle}}">
 <meta property="og:description" content="{{.Description}}">
-<meta property="og:url" content="{{.Origin}}/">
+<meta property="og:url" content="{{if .Canonical}}{{.Canonical}}{{else}}{{.Origin}}/{{end}}">
 <meta property="og:locale" content="en_US">
 <meta property="og:image" content="{{.Origin}}/static/og.png?v={{.Version}}">
 <meta property="og:image:type" content="image/png">

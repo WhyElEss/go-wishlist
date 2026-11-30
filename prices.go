@@ -11,13 +11,26 @@ func nextPriceRefresh(now time.Time) time.Time {
 	return time.Date(now.Year(), now.Month(), now.Day(), now.Hour()+1, 0, 0, 0, now.Location())
 }
 
+// ratesEvery is how often the exchange rates are read again.
+const ratesEvery = 12 * time.Hour
+
+// refreshRatesDue reads the exchange rates when the last read is ratesEvery
+// old (or there was none). Only the price check goroutine calls it.
+func (a *App) refreshRatesDue(ctx context.Context) {
+	if !a.ratesRead.IsZero() && time.Since(a.ratesRead) < ratesEvery {
+		return
+	}
+	a.refreshRates(ctx)
+	a.ratesRead = time.Now()
+}
+
 // priceRefresher re-reads the price of every active gift at every full hour.
 // When the last full pass is more than an hour old (the app was down), it
 // runs one shortly after start instead of waiting for the next hour.
 func (a *App) priceRefresher(ctx context.Context) {
-	// Exchange rates (for sorting by price) are read at start and before
-	// every price check.
-	a.refreshRates(ctx)
+	// Exchange rates (for sorting by price) are read at start and then,
+	// before a price check, once ratesEvery has passed.
+	a.refreshRatesDue(ctx)
 	var last time.Time
 	a.store.view(func(d *Data) { last = d.PricesCheckedAt })
 	wait := time.Until(nextPriceRefresh(time.Now()))
@@ -32,7 +45,7 @@ func (a *App) priceRefresher(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		a.refreshRates(ctx)
+		a.refreshRatesDue(ctx)
 		a.refreshPrices(ctx)
 		wait = time.Until(nextPriceRefresh(time.Now()))
 	}
@@ -78,7 +91,7 @@ func (a *App) refreshPrices(ctx context.Context) {
 			miss(tg, "not read: "+err.Error())
 			continue
 		}
-		if meta.Price == "" && !meta.Unavailable {
+		if meta.Price == "" && !meta.Unavailable && !meta.NoOffer {
 			miss(tg, "no price on the page")
 			continue
 		}
@@ -105,6 +118,17 @@ func (a *App) refreshPrices(ctx context.Context) {
 					unchanged++
 				default:
 					changed++
+				}
+				it.PriceCheckedAt = &now
+			}
+			if meta.NoOffer {
+				// Discogs has nothing for sale: the old price is not current.
+				if it.Price != "" {
+					log.Printf("price %s: %s → no offer (%s)", siteName(it.URL), formatPrice(it.Price, it.Currency), it.Title)
+					it.Price, it.Currency = "", ""
+					changed++
+				} else {
+					unchanged++
 				}
 				it.PriceCheckedAt = &now
 			}

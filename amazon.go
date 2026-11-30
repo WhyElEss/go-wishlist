@@ -86,7 +86,7 @@ func (az *amazonUS) get(ctx context.Context, raw string, header map[string]strin
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
-	resp, err := az.client.Do(req)
+	resp, err := doRetry(az.client, req)
 	if err != nil {
 		return "", nil, err
 	}
@@ -170,11 +170,31 @@ func (az *amazonUS) fetchMeta(ctx context.Context, raw string) (Meta, error) {
 			}
 		}
 	}
-	m := amazonMeta(page, final, "USD")
 	if zipErr != nil {
 		log.Printf("%v", zipErr)
 	}
-	return m, nil
+	if err := amazonProductPage(page); err != nil {
+		return Meta{}, err
+	}
+	return amazonMeta(page, final, "USD"), nil
+}
+
+// amazonProductPage refuses a page that is not a product page. Every Amazon
+// product page read so far, unavailable ones included, has the
+// id="productTitle" element; on 2026-11-09 amazon.ca answered some requests
+// with HTTP 200 and a 3781-byte page titled "Amazon.ca" ("Click the button
+// below to continue shopping") instead. Read as a success, such a page left
+// the price check saying only "no price on the page", and a manual refresh
+// took it for "in stock" and cleared Unavailable.
+func amazonProductPage(page string) error {
+	if reAmazonTitle.MatchString(page) {
+		return nil
+	}
+	title := ""
+	if t := reTitle.FindStringSubmatch(page); t != nil {
+		title = clean(t[1])
+	}
+	return fmt.Errorf("not a product page (title %q, %d bytes)", title, len(page))
 }
 
 // amazonMeta reads an Amazon product page. The page shows the price as a
@@ -240,6 +260,9 @@ func (a *App) fetchMeta(ctx context.Context, raw string) (Meta, error) {
 			page, final, err = fetchPage(ctx, a.client, raw, browserUA)
 		}
 		if err != nil {
+			return Meta{}, err
+		}
+		if err := amazonProductPage(page); err != nil {
 			return Meta{}, err
 		}
 		return amazonMeta(page, final, "CAD"), nil

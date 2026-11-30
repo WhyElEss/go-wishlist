@@ -293,14 +293,14 @@ func TestFlow(t *testing.T) {
 	// a non-regional host, visitor without CF-IPCountry).
 	resp, _ = winner.Get(srv.URL + "/r/" + token)
 	page = body(t, resp)
-	if !strings.Contains(page, `data-copy-value="CA ADDRESS LINE"`) || !strings.Contains(page, `data-region-panel="US" hidden`) {
+	if !strings.Contains(page, `data-copy-value="CA ADDRESS LINE"`) || !strings.Contains(page, `data-region-panel="US" role="tabpanel" id="panel-US" aria-labelledby="tab-US" hidden`) {
 		t.Errorf("reservation page address selection wrong:\n%s", page)
 	}
 	// Visitors from the US get the US address preselected.
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/r/"+token, nil)
 	req.Header.Set("CF-IPCountry", "US")
 	resp, _ = http.DefaultClient.Do(req)
-	if page := body(t, resp); !strings.Contains(page, `data-region-panel="CA" hidden`) {
+	if page := body(t, resp); !strings.Contains(page, `data-region-panel="CA" role="tabpanel" id="panel-CA" aria-labelledby="tab-CA" hidden`) {
 		t.Error("US visitor did not get the US address preselected")
 	}
 
@@ -324,13 +324,30 @@ func TestFlow(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	// Mark as bought, then cancel: the item is free again.
+	// Mark as bought: from then on it cannot be cancelled, and the page
+	// offers no cancel button.
 	resp, _ = winner.PostForm(srv.URL+"/r/"+token+"/purchased", url.Values{})
-	resp.Body.Close()
+	if page := body(t, resp); strings.Contains(page, "/cancel") {
+		t.Error("a bought reservation still offers Cancel")
+	}
 	app.store.view(func(d *Data) {
 		if d.Items[0].Reservations[0].PurchasedAt == nil {
 			t.Error("purchase not recorded")
 		}
+	})
+	resp, _ = winner.PostForm(srv.URL+"/r/"+token+"/cancel", url.Values{})
+	if page := body(t, resp); resp.StatusCode != http.StatusConflict || !strings.Contains(page, "cannot be cancelled") {
+		t.Errorf("cancel after buying: %d", resp.StatusCode)
+	}
+	resp, _ = other.Get(srv.URL + "/")
+	if page := body(t, resp); !strings.Contains(page, "card taken") {
+		t.Error("a bought gift became free after a cancel attempt")
+	}
+
+	// A reservation not bought yet can be cancelled: the item is free again.
+	app.store.update(func(d *Data) error {
+		d.Items[0].Reservations[0].PurchasedAt = nil
+		return nil
 	})
 	resp, _ = winner.PostForm(srv.URL+"/r/"+token+"/cancel", url.Values{})
 	resp.Body.Close()

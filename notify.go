@@ -139,9 +139,9 @@ func (a *App) notify(event, title string) {
 	a.store.view(func(d *Data) { lang = d.Settings.noticeLang() })
 	subject, text := noticeText(lang, event, title)
 	body := text + "\n\n" + a.cfg.BaseURL + "/admin\n"
-	go func() {
+	a.background(func() {
 		if err := a.mail.send(to, subject, body); err != nil {
 			log.Printf("owner notice: %v", err)
 		}
-	}()
+	})
 }

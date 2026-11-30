@@ -47,21 +47,40 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go app.sweeper(ctx)
-	go app.priceRefresher(ctx)
-	go app.shrinkStoredImages(ctx)
+	app.background(func() { app.sweeper(ctx) })
+	app.background(func() { app.priceRefresher(ctx) })
+	app.background(func() { app.shrinkStoredImages(ctx) })
+
+	// On SIGTERM: stop taking requests, let the ones in flight finish, then
+	// wait for the background work (jobs stop at once; emails being sent
+	// finish). main must not return before that: ListenAndServe returns as
+	// soon as Shutdown starts, and returning then cut requests and mail off.
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		<-ctx.Done()
-		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		sctx, cancel := context.WithTimeout(context.Background(), shutdownWait)
 		defer cancel()
-		srv.Shutdown(sctx)
+		if err := srv.Shutdown(sctx); err != nil {
+			log.Printf("shutdown: %v", err)
+		}
+		if !app.waitBackground(sctx) {
+			log.Printf("shutdown: background work still running after %s", shutdownWait)
+		}
 	}()
 
 	log.Printf("wishlist %s listening on %s, data in %s", version, cfg.Listen, cfg.DataDir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	<-stopped
+	log.Printf("wishlist stopped")
 }
+
+// shutdownWait is how long a stop waits for requests and background work.
+// docker-compose.yml gives the container stop_grace_period 30s, so Docker
+// does not kill it first (its default is 10 s).
+const shutdownWait = 25 * time.Second
 
 // runHashpw reads a password from stdin and prints the ADMIN_PASSWORD_HASH line.
 // On a terminal the input is hidden with stty (busybox has it in the image).
