@@ -125,7 +125,7 @@ func newApp(cfg Config) (*App, error) {
 
 		priceRefreshPause: 5 * time.Second,
 
-		discogs: &discogsAPI{base: "https://api.discogs.com", client: client},
+		discogs: &discogsAPI{base: "https://api.discogs.com", client: client, token: cfg.DiscogsToken},
 
 		ratesBase: "https://www.bankofcanada.ca/valet",
 	}

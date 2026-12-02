@@ -17,7 +17,6 @@
       <div class="meta">
         {{if .PriceText}}<span class="price{{if .Unavailable}} unavailable{{end}}">{{.PriceText}}</span>{{end}}
         <span class="site">{{.Site}}</span>
-        {{if .Credit}}{{template "credit" .URL}}{{end}}
       </div>
       {{if .Discogs}}<p class="cond">{{t $.Lang "cond_short"}}</p>{{end}}
       {{if .Notes}}<p class="notes">{{.Notes}}</p>{{end}}

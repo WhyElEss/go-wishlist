@@ -14,12 +14,18 @@ import (
 )
 
 // Discogs pages sit behind a Cloudflare JavaScript challenge (HTTP 403 "Just
-// a moment..." for any plain client), but the public API at api.discogs.com
-// answers without a key (25 requests a minute). Master, release and
-// marketplace listing links are read from it.
+// a moment..." for any plain client); master, release and marketplace
+// listing links are read from the API at api.discogs.com instead. Since
+// 2026-12-01 the API answers any request without credentials with HTTP 401
+// "You must authenticate to access this resource." (measured from the Pi;
+// the API docs now say "All API requests now require authentication."), so
+// a personal access token (DISCOGS_TOKEN) is sent as
+// "Authorization: Discogs token=…", one of the forms the docs give. A header
+// keeps the token out of URLs and error texts.
 type discogsAPI struct {
 	base   string // https://api.discogs.com; a test server in tests
 	client *http.Client
+	token  string
 }
 
 // The API asks for a User-Agent that names the application.
@@ -99,6 +105,9 @@ func (d *discogsAPI) get(ctx context.Context, path string, v any) error {
 	}
 	req.Header.Set("User-Agent", discogsUA)
 	req.Header.Set("Accept", "application/json")
+	if d.token != "" {
+		req.Header.Set("Authorization", "Discogs token="+d.token)
+	}
 	resp, err := doRetry(d.client, req)
 	if err != nil {
 		return err

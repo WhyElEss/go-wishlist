@@ -16,12 +16,16 @@
     <dt>Near Mint (NM {{t .Lang "cond_or"}} M-)</dt><dd>{{.Card.Grading.SleeveNM}}</dd>
   </dl>
   <p class="hint">{{t .Lang "cond_source"}}</p>
+  {{if .Card.Credit}}<p class="hint">{{template "credit" .Card.URL}}</p>{{end}}
   </details>
 </div>
 {{end}}
 
-{{/* Discogs' API terms: "Data provided by Discogs" right next to the data,
-     linked to the discogs.com page with it, with nothing (such as nofollow)
-     that stops ranking credit. Lifted above a card's whole-card link. The
-     text is Discogs' own, in every language. */}}
+{{/* Discogs' API terms: "Data provided by Discogs", linked to the
+     discogs.com page with the data, with nothing (such as nofollow) that
+     stops ranking credit. Owner decision 2026-12-01: not on the list cards,
+     and on the gift pages only at the bottom of the closed condition
+     block (the shop link next to the price already leads to the same
+     page); the admin list keeps it. The text is Discogs' own, in every
+     language. */}}
 {{define "credit"}}<a class="data-credit" href="{{.}}" target="_blank" rel="noopener">Data provided by Discogs</a>{{end}}

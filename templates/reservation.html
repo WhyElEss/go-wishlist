@@ -9,7 +9,6 @@
       <div class="meta">
         {{if .Card.PriceText}}<span class="price{{if .Card.Unavailable}} unavailable{{end}}">{{.Card.PriceText}}</span>{{end}}
         <span class="site">{{.Card.Site}}</span>
-        {{if .Card.Credit}}{{template "credit" .Card.URL}}{{end}}
       </div>
       {{if .Card.Notes}}<p class="notes">{{.Card.Notes}}</p>{{end}}
       <a class="btn primary" href="{{.Card.URL}}" target="_blank" rel="noopener noreferrer">{{t .Lang "go_store"}} ↗</a>

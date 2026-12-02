@@ -139,9 +139,9 @@ button.link { background: none; border: 0; padding: 0; color: var(--muted); font
 .meta { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .price { font-weight: 700; font-size: 1.05rem; }
 .site { color: var(--muted); font-size: .85rem; }
-/* "Data provided by Discogs": above the card's whole-card link, so it opens
-   the Discogs page itself. */
-.data-credit { position: relative; z-index: 1; color: var(--muted); font-size: .8rem; }
+/* "Data provided by Discogs": end of the condition block on gift pages,
+   admin list. */
+.data-credit { color: var(--muted); font-size: .8rem; }
 .data-credit:hover { color: var(--text); }
 .notes { margin: 0; font-size: .9rem; color: var(--muted); white-space: pre-line; }
 .qty { margin: 0; font-size: .85rem; font-weight: 600; }

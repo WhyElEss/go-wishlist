@@ -26,6 +26,10 @@ type Config struct {
 	// the SMTP_FROM address.
 	NotifyEmail string
 
+	// DiscogsToken is a Discogs personal access token. Since 2026-12-01 the
+	// Discogs API answers every request without one with HTTP 401.
+	DiscogsToken string
+
 	SMTPHost string
 	SMTPPort string
 	SMTPUser string
@@ -54,6 +58,8 @@ func loadConfig() (Config, error) {
 		SMTPUser:    env("SMTP_USER", ""),
 		SMTPPass:    env("SMTP_PASSWORD", ""),
 		SMTPFrom:    env("SMTP_FROM", ""),
+
+		DiscogsToken: env("DISCOGS_TOKEN", ""),
 	}
 	if c.AdminHash == "" {
 		return c, errors.New("ADMIN_PASSWORD_HASH is not set; generate it with: wishlist hashpw")

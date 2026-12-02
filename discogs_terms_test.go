@@ -96,11 +96,15 @@ func TestDiscogsCreditLink(t *testing.T) {
 		}
 		return body(t, resp)
 	}
-	if page := get("/"); strings.Count(page, link) != 1 || strings.Count(page, "Data provided by Discogs") != 1 {
-		t.Error("the list should credit Discogs on the Discogs card only, linked to its page")
+	// Owner decision 2026-12-01: no credit on the list cards; on the gift
+	// pages it sits at the bottom of the closed condition block.
+	inDetails := `<p class="hint">` + link + `</p>
+  </details>`
+	if page := get("/"); strings.Contains(page, "Data provided by Discogs") {
+		t.Error("the list must not credit Discogs on the cards")
 	}
-	if page := get("/item/dg"); !strings.Contains(page, link) {
-		t.Error("the reserve step lacks the Discogs credit")
+	if page := get("/item/dg"); strings.Count(page, "Data provided by Discogs") != 1 || !strings.Contains(page, inDetails) {
+		t.Error("the reserve step should credit Discogs once, at the end of the condition block")
 	}
 	if page := get("/item/az"); strings.Contains(page, "Data provided by Discogs") {
 		t.Error("a non-Discogs gift credits Discogs")
@@ -113,13 +117,7 @@ func TestDiscogsCreditLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page := body(t, resp); !strings.Contains(page, link) {
-		t.Error("the reservation page lacks the Discogs credit")
-	}
-	// The credit sits above the whole-card link, or a click on it would open
-	// the gift instead of Discogs.
-	css, _ := assets.ReadFile("static/style.css")
-	if !strings.Contains(string(css), ".data-credit { position: relative; z-index: 1;") {
-		t.Error("style.css: .data-credit is not lifted above the card link")
+	if page := body(t, resp); strings.Count(page, "Data provided by Discogs") != 1 || !strings.Contains(page, inDetails) {
+		t.Error("the reservation page should credit Discogs once, at the end of the condition block")
 	}
 }

@@ -38,6 +38,11 @@ func TestDiscogsFetch(t *testing.T) {
 			http.Error(w, "no UA", http.StatusForbidden)
 			return
 		}
+		// Since 2026-12-01 the API refuses requests without credentials.
+		if r.Header.Get("Authorization") != "Discogs token=tok123" || r.URL.Query().Has("token") {
+			http.Error(w, `{"message":"You must authenticate to access this resource."}`, http.StatusUnauthorized)
+			return
+		}
 		switch r.URL.Path {
 		case "/masters/239695":
 			w.Write([]byte(`{"title":"The Casablanca Records Story","artists":[{"name":"Various"}],
@@ -67,6 +72,7 @@ func TestDiscogsFetch(t *testing.T) {
 
 	_, app := newTestApp(t)
 	app.discogs.base = api.URL
+	app.discogs.token = "tok123"
 	fresh := time.Now()
 
 	m, err := app.fetchMeta(context.Background(), "https://www.discogs.com/master/239695-Various-The-Casablanca-Records-Story")
