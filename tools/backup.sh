@@ -14,17 +14,17 @@
 # .env and wishlist.json hold secrets and personal data, so the backup
 # directory is kept at 700 and the archives at 600.
 #
-# Restore, with the wishlist stopped (docker compose stop wishlist):
-#   docker run --rm --user 0 -v wishlist_data:/data -v "$BACKUP_DIR:/b:ro" \
-#     --entrypoint sh wishlist:local -c 'cd /data && tar -xzf /b/<archive> --strip-components=1 data/'
+# Restore, with the wishlist stopped (docker compose stop go-wishlist):
+#   docker run --rm --user 0 -v go-wishlist_data:/data -v "$BACKUP_DIR:/b:ro" \
+#     --entrypoint sh go-wishlist:local -c 'cd /data && tar -xzf /b/<archive> --strip-components=1 data/'
 set -euo pipefail
 
-WISHLIST_DIR="${WISHLIST_DIR:-$HOME/wishlist}"            # docker-compose.yml and .env
-BACKUP_DIR="${BACKUP_DIR:-$HOME/wishlist-backups}"
-VOLUME="${VOLUME:-wishlist_data}"
-IMAGE="${IMAGE:-wishlist:local}"
+WISHLIST_DIR="${WISHLIST_DIR:-$HOME/go-wishlist}"            # docker-compose.yml and .env
+BACKUP_DIR="${BACKUP_DIR:-$HOME/go-wishlist-backups}"
+VOLUME="${VOLUME:-go-wishlist_data}"
+IMAGE="${IMAGE:-go-wishlist:local}"
 KEEP="${KEEP:-14}"                                         # newest archives kept
-LOG="${LOG:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/wishlist-backup.log}"
+LOG="${LOG:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/go-wishlist-backup.log}"
 DOCKER="${DOCKER:-/usr/bin/docker}"
 
 exec >> "$LOG" 2>&1
@@ -34,7 +34,7 @@ umask 077
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 
-NAME="wishlist_backup_$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+NAME="go-wishlist_backup_$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
 TMP="$BACKUP_DIR/.$NAME.part"
 trap 'rm -f "$TMP"' EXIT
 
@@ -57,6 +57,6 @@ mv "$TMP" "$BACKUP_DIR/$NAME"
 echo "wrote $NAME ($(du -h "$BACKUP_DIR/$NAME" | cut -f1))"
 
 cd "$BACKUP_DIR"
-ls -1t wishlist_backup_*.tar.gz | tail -n +$((KEEP + 1)) | xargs -r rm --
+ls -1t go-wishlist_backup_*.tar.gz | tail -n +$((KEEP + 1)) | xargs -r rm --
 
 echo "=== $(date "+%Y-%m-%d %H:%M:%S") end ==="

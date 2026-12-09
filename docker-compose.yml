@@ -2,15 +2,15 @@
 # from one exact commit so the code and its VERSION match:
 #   REF=$(git ls-remote https://github.com/WhyElEss/go-wishlist.git main | cut -f1)
 #   WISHLIST_REF=$REF docker compose build --build-arg VERSION=${REF:0:7} && docker compose up -d
-name: wishlist
+name: go-wishlist
 
 services:
-  wishlist:
+  go-wishlist:
     build:
       # A full commit id (GitHub fetches no abbreviated ones) or a branch.
       context: https://github.com/WhyElEss/go-wishlist.git#${WISHLIST_REF:-main}
-    image: wishlist:local
-    container_name: wishlist
+    image: go-wishlist:local
+    container_name: go-wishlist
     restart: unless-stopped
     # The app waits up to 25 s on a stop for requests and emails in flight;
     # Docker's own default would kill it after 10 s.
@@ -38,8 +38,8 @@ services:
 
 volumes:
   data:
-    name: wishlist_data
+    name: go-wishlist_data
 
 networks:
   net:
-    name: wishlist_net
+    name: go-wishlist_net

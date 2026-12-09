@@ -62,7 +62,7 @@ Images are downloaded once and served from the app, so cards do not depend on th
 ## Architecture
 
 ```
- guests ──https──▶ Cloudflare ──tunnel──▶ cloudflared ──http://wishlist:8095──▶ wishlist (Go)
+ guests ──https──▶ Cloudflare ──tunnel──▶ cloudflared ──http://go-wishlist:8095──▶ go-wishlist (Go)
                                                                                     │
                                      shops, api.discogs.com ◀───────────────────────┤
                                      www.bankofcanada.ca (rates) ◀──────────────────┤
@@ -101,18 +101,18 @@ The host keeps only `docker-compose.yml` and `.env`; Compose builds the image st
 
 | | |
 |---|---|
-| Compose project / container | `wishlist` |
-| Network | `wishlist_net` |
-| Volume | `wishlist_data` (`wishlist.json`, `session.key`, `images/`) |
+| Compose project / container | `go-wishlist` |
+| Network | `go-wishlist_net` |
+| Volume | `go-wishlist_data` (`wishlist.json`, `session.key`, `images/`) |
 | Port | `8095` |
 
 ```bash
-mkdir -p ~/wishlist && cd ~/wishlist
+mkdir -p ~/go-wishlist && cd ~/go-wishlist
 curl -fsSLO https://raw.githubusercontent.com/WhyElEss/go-wishlist/main/docker-compose.yml
 curl -fsSL -o .env https://raw.githubusercontent.com/WhyElEss/go-wishlist/main/.env.example
 chmod 600 .env
 docker compose build
-docker compose run --rm -it wishlist hashpw
+docker compose run --rm -it go-wishlist hashpw
 ```
 
 Put the printed `ADMIN_PASSWORD_HASH=...` line into `.env` (the input is hidden while typing), then:
@@ -126,31 +126,45 @@ The site is at `http://<host>:8095`, the admin panel at `/admin`.
 Update (builds one exact commit, so the code and the version it reports match; the build runs `go vet` and the tests first):
 
 ```bash
-cd ~/wishlist && REF=$(git ls-remote https://github.com/WhyElEss/go-wishlist.git main | cut -f1) && WISHLIST_REF=$REF docker compose build --build-arg VERSION=${REF:0:7} && docker compose up -d
+cd ~/go-wishlist && REF=$(git ls-remote https://github.com/WhyElEss/go-wishlist.git main | cut -f1) && WISHLIST_REF=$REF docker compose build --build-arg VERSION=${REF:0:7} && docker compose up -d
 ```
 
 `WISHLIST_REF` must be a full commit id or a branch: Docker cannot fetch an abbreviated commit id from GitHub. On a stop the app finishes requests and emails in flight for up to 25 seconds (`stop_grace_period: 30s` in the Compose file).
 
+### Moving from the `wishlist` names
+
+Until December 2026 the compose project, container, image, volume and network were all called `wishlist`. They are `go-wishlist` now, and the data volume is `go-wishlist_data`. An install made with the old file keeps its data in `wishlist_data`, which the new file does not use. Copy it once, with the old files still in place:
+
+```bash
+docker compose down                       # the old project, still named wishlist
+docker volume create go-wishlist_data
+docker run --rm -v wishlist_data:/from:ro -v go-wishlist_data:/to alpine cp -a /from/. /to/
+curl -fsSLO https://raw.githubusercontent.com/WhyElEss/go-wishlist/main/docker-compose.yml
+docker compose build && docker compose up -d
+```
+
+A tunnel container joined to `wishlist_net` has to join `go-wishlist_net` instead, and its route's service URL becomes `http://go-wishlist:8095`. Keep `wishlist_data` until the site is checked.
+
 ### Backups
 
-[`tools/backup.sh`](tools/backup.sh) archives the data volume (`wishlist.json`, `session.key`, `images/`) together with `docker-compose.yml` and `.env`, while the wishlist keeps running, into `~/wishlist-backups` (mode 700, archives 600) and keeps the 14 newest archives. Run it from cron:
+[`tools/backup.sh`](tools/backup.sh) archives the data volume (`wishlist.json`, `session.key`, `images/`) together with `docker-compose.yml` and `.env`, while the wishlist keeps running, into `~/go-wishlist-backups` (mode 700, archives 600) and keeps the 14 newest archives. Run it from cron:
 
 ```
-15 4 * * * /bin/bash /home/you/cron-tasks/wishlist-backup.sh
+15 4 * * * /bin/bash /home/you/cron-tasks/go-wishlist-backup.sh
 ```
 
 Restore with the wishlist stopped:
 
 ```bash
-docker compose stop wishlist
-docker run --rm --user 0 -v wishlist_data:/data -v ~/wishlist-backups:/b:ro \
-  --entrypoint sh wishlist:local -c 'cd /data && tar -xzf /b/<archive> --strip-components=1 data/'
+docker compose stop go-wishlist
+docker run --rm --user 0 -v go-wishlist_data:/data -v ~/go-wishlist-backups:/b:ro \
+  --entrypoint sh go-wishlist:local -c 'cd /data && tar -xzf /b/<archive> --strip-components=1 data/'
 docker compose up -d
 ```
 
 ### Public hostname (Cloudflare Tunnel)
 
-The tunnel runs as a separate Compose project, `~/cloudflared-<name>`, with `TUNNEL_TOKEN` in its own `.env` (mode 600). It joins `wishlist_net` and reaches the app as `http://wishlist:8095`, so the host port is not needed for it:
+The tunnel runs as a separate Compose project, `~/cloudflared-<name>`, with `TUNNEL_TOKEN` in its own `.env` (mode 600). It joins `go-wishlist_net` and reaches the app as `http://go-wishlist:8095`, so the host port is not needed for it:
 
 ```yaml
 services:
@@ -162,14 +176,14 @@ services:
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN}
     networks:
-      - wishlist_net
+      - go-wishlist_net
 
 networks:
-  wishlist_net:
+  go-wishlist_net:
     external: true
 ```
 
-In Cloudflare: **Networking → Tunnels → Create a tunnel**, copy the token, then **Routes → Add route → Published application** with the service URL `http://wishlist:8095`. Set `BASE_URL` in the app's `.env` to the public origin.
+In Cloudflare: **Networking → Tunnels → Create a tunnel**, copy the token, then **Routes → Add route → Published application** with the service URL `http://go-wishlist:8095`. Set `BASE_URL` in the app's `.env` to the public origin.
 
 ### Email
 
