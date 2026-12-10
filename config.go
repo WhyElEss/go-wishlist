@@ -30,6 +30,12 @@ type Config struct {
 	// Discogs API answers every request without one with HTTP 401.
 	DiscogsToken string
 
+	// Standby (STANDBY=on) is for a second copy that follows the primary's
+	// data: no admin pages, no reservation sweeps and no price checks. Its
+	// data is overwritten by the primary's, so its own writes would be lost
+	// and its e-mails would repeat the primary's.
+	Standby bool
+
 	SMTPHost string
 	SMTPPort string
 	SMTPUser string
@@ -60,6 +66,8 @@ func loadConfig() (Config, error) {
 		SMTPFrom:    env("SMTP_FROM", ""),
 
 		DiscogsToken: env("DISCOGS_TOKEN", ""),
+
+		Standby: env("STANDBY", "off") == "on",
 	}
 	if c.AdminHash == "" {
 		return c, errors.New("ADMIN_PASSWORD_HASH is not set; generate it with: wishlist hashpw")

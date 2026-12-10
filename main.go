@@ -47,9 +47,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	app.background(func() { app.sweeper(ctx) })
-	app.background(func() { app.priceRefresher(ctx) })
-	app.background(func() { app.shrinkStoredImages(ctx) })
+	app.startJobs(ctx)
 
 	// On SIGTERM: stop taking requests, let the ones in flight finish, then
 	// wait for the background work (jobs stop at once; emails being sent
@@ -70,6 +68,9 @@ func main() {
 	}()
 
 	log.Printf("wishlist %s listening on %s, data in %s", version, cfg.Listen, cfg.DataDir)
+	if cfg.Standby {
+		log.Printf("standby: no admin, no reservation sweeps, no price checks")
+	}
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

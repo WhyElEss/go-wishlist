@@ -37,7 +37,7 @@ The site and the admin panel are in Russian and English (picked from the browser
 **Site**
 
 - Two buttons in the header on every page, admin panel included: the other language (RU / EN; a cookie, else the browser's language) and the theme, which cycles auto → light → dark. Auto follows the system; a chosen theme is kept in the browser's `localStorage` and applied in `<head>` before the page is drawn.
-- Open to search engines and link-preview crawlers: `robots.txt` allows the gift list and the gift pages and closes `/admin`, `/r/` (reservation pages, which hold the shipping address) and `/lang/`; those pages also answer with `noindex`. There is no sitemap: the list is the one page worth finding, and gift pages come and go. The list and each gift page name their one address with `<link rel="canonical">` (also `og:url`), so `/?m=cancelled` and the like are not indexed as pages of their own.
+- Open to search engines and link-preview crawlers: `robots.txt` allows the gift list and the gift pages and closes `/admin`, `/r/` (reservation pages, which hold the shipping address) and `/lang/`; those pages also answer with `noindex`. There is no sitemap: the list is the one page worth finding, and gift pages come and go. The list and each gift page name their one address with `<link rel="canonical">` (also `og:url`), so `/?m=cancelled` and the like are not indexed as pages of their own. With `BASE_URL` set, any other host name (a standby's own hostname, the LAN address) answers with `X-Robots-Tag: noindex`, so a second copy is never indexed as a second site.
 - Pictures are shrunk when they are downloaded: at most 640 pixels on the longest side (a list card is about 300 CSS pixels wide, doubled for Retina screens), re-encoded as JPEG quality 75 on a white background, and kept as downloaded when that would not be smaller. WebP and AVIF, which Go's standard library cannot decode, are asked for again as JPEG or PNG, which many shop CDNs send on request. Pictures stored by older versions are shrunk once at start-up. On the 27 pictures of the live list this took them from 3.6 MB to 1.2 MB.
 - Card pictures carry their width and height, so the layout does not jump while they load; the first four are loaded at once (the first with high priority), the rest lazily.
 - Files under `/static/` linked with the running version (`?v=<commit>`) are cached for a year, any other `?v=` or none for a day, pictures for good (each download gets a new file name). HTTPS responses carry `Strict-Transport-Security` (one year, this host only); every response carries `Cross-Origin-Opener-Policy: same-origin`.
@@ -75,7 +75,7 @@ Images are downloaded once and served from the app, so cards do not depend on th
 |---|---|
 | `main.go` | Start-up, graceful shutdown, `hashpw` sub-command |
 | `config.go` | Environment variables |
-| `app.go` | Routes, security and caching headers, same-origin check for POSTs, rendering, `robots.txt` and `noindex`, reservation expiry sweep |
+| `app.go` | Routes, security and caching headers, same-origin check for POSTs, rendering, `robots.txt` and `noindex`, reservation expiry sweep, background jobs (none on a standby) |
 | `store.go` | Data model and the JSON store: one mutex, atomic file replace; settings and addresses |
 | `handlers_public.go` | List, reserve, reservation page, bought, cancel, language switch, images |
 | `handlers_admin.go` | Login, gifts, ordering, refresh from the shop, settings, test email |
@@ -201,6 +201,16 @@ A personal iCloud Mail account is not a good fit: messages sent through `smtp.ma
 
 **Settings → Send test email** sends the real reservation email (with a sample gift, in the admin panel's current language) to an address you type in.
 
+### A standby copy
+
+A second box can run a copy that follows the first one's data and takes over when the first is gone. Set `STANDBY=on` in its `.env`:
+
+- `/admin` answers 404: the copy has no admin pages;
+- no reservation sweeps and no price checks run: the data is the primary's and is replaced by the next copy, so the standby's own changes would be lost and its emails would repeat the primary's;
+- leave `SMTP_*` empty there, so no mail goes out and a guest who reserves on the standby sees the reservation link on the page.
+
+Give it the primary's `BASE_URL`, so links and `canonical` name the real site; its own hostname then answers with `noindex`. Keeping the data in step (copying the `go-wishlist_data` volume) is up to the host. Moving to the standby for good is: stop the copying, remove `STANDBY=on`, add the `SMTP_*` lines, `docker compose up -d`. The admin password and the session key come with the copied data and `ADMIN_PASSWORD_HASH`.
+
 ## Configuration
 
 See [.env.example](.env.example).
@@ -215,6 +225,7 @@ See [.env.example](.env.example).
 | `PROXY_HOST` | The tunnel's container name (`cloudflared-<name>`). Set, those headers are believed only on requests from it, so a client on the LAN using `HOST_PORT` cannot pick its own IP and get past the login limit. A wrong name makes every visitor look like the tunnel (one shared limit): the log says `PROXY_HOST <name> is <address>` once it is found |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Outgoing mail; see above |
 | `NOTIFY_EMAIL` | Where the owner's notices go; empty means the `SMTP_FROM` address |
+| `STANDBY` | `on` for a standby copy: no admin pages, no reservation sweeps, no price checks (see *A standby copy*). Default `off` |
 | `DISCOGS_TOKEN` | Discogs personal access token (Discogs → Settings → Developers), sent as `Authorization: Discogs token=…`. Without it the Discogs API answers 401 and Discogs gifts show no price |
 
 ## Development

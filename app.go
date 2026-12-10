@@ -167,22 +167,25 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /r/{token}/purchased", a.handlePurchased)
 	mux.HandleFunc("POST /r/{token}/cancel", a.handleCancel)
 
-	mux.HandleFunc("GET /admin/login", a.handleLoginForm)
-	mux.HandleFunc("POST /admin/login", a.handleLogin)
-	mux.HandleFunc("POST /admin/logout", a.handleLogout)
-	mux.HandleFunc("GET /admin", a.requireAdmin(a.handleAdmin))
-	mux.HandleFunc("POST /admin/items", a.requireAdmin(a.handleAdd))
-	mux.HandleFunc("POST /admin/order", a.requireAdmin(a.handleOrder))
-	mux.HandleFunc("POST /admin/sort", a.requireAdmin(a.handleSort))
-	mux.HandleFunc("GET /admin/items/{id}", a.requireAdmin(a.handleEditForm))
-	mux.HandleFunc("POST /admin/items/{id}", a.requireAdmin(a.handleEdit))
-	mux.HandleFunc("POST /admin/items/{id}/status", a.requireAdmin(a.handleStatus))
-	mux.HandleFunc("POST /admin/items/{id}/refresh", a.requireAdmin(a.handleRefresh))
-	mux.HandleFunc("POST /admin/items/{id}/release", a.requireAdmin(a.handleRelease))
-	mux.HandleFunc("POST /admin/items/{id}/delete", a.requireAdmin(a.handleDelete))
-	mux.HandleFunc("GET /admin/settings", a.requireAdmin(a.handleSettingsForm))
-	mux.HandleFunc("POST /admin/settings", a.requireAdmin(a.handleSettings))
-	mux.HandleFunc("POST /admin/settings/mail-test", a.requireAdmin(a.handleMailTest))
+	// A standby has no admin pages at all: /admin answers 404.
+	if !a.cfg.Standby {
+		mux.HandleFunc("GET /admin/login", a.handleLoginForm)
+		mux.HandleFunc("POST /admin/login", a.handleLogin)
+		mux.HandleFunc("POST /admin/logout", a.handleLogout)
+		mux.HandleFunc("GET /admin", a.requireAdmin(a.handleAdmin))
+		mux.HandleFunc("POST /admin/items", a.requireAdmin(a.handleAdd))
+		mux.HandleFunc("POST /admin/order", a.requireAdmin(a.handleOrder))
+		mux.HandleFunc("POST /admin/sort", a.requireAdmin(a.handleSort))
+		mux.HandleFunc("GET /admin/items/{id}", a.requireAdmin(a.handleEditForm))
+		mux.HandleFunc("POST /admin/items/{id}", a.requireAdmin(a.handleEdit))
+		mux.HandleFunc("POST /admin/items/{id}/status", a.requireAdmin(a.handleStatus))
+		mux.HandleFunc("POST /admin/items/{id}/refresh", a.requireAdmin(a.handleRefresh))
+		mux.HandleFunc("POST /admin/items/{id}/release", a.requireAdmin(a.handleRelease))
+		mux.HandleFunc("POST /admin/items/{id}/delete", a.requireAdmin(a.handleDelete))
+		mux.HandleFunc("GET /admin/settings", a.requireAdmin(a.handleSettingsForm))
+		mux.HandleFunc("POST /admin/settings", a.requireAdmin(a.handleSettings))
+		mux.HandleFunc("POST /admin/settings/mail-test", a.requireAdmin(a.handleMailTest))
+	}
 
 	return a.secure(mux)
 }
@@ -227,6 +230,18 @@ func cacheFor(d time.Duration, h http.Handler) http.Handler {
 	})
 }
 
+// baseHost is BASE_URL's host, or "" without BASE_URL.
+func (a *App) baseHost() string {
+	if a.cfg.BaseURL == "" {
+		return ""
+	}
+	u, err := url.Parse(a.cfg.BaseURL)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
 // secure sets the response headers every page shares and rejects cross-site
 // form posts.
 func (a *App) secure(h http.Handler) http.Handler {
@@ -234,6 +249,10 @@ func (a *App) secure(h http.Handler) http.Handler {
 		hd := w.Header()
 		if noIndexPath(r.URL.Path) {
 			hd.Set("X-Robots-Tag", "noindex, nofollow")
+		} else if bh := a.baseHost(); bh != "" && !strings.EqualFold(r.Host, bh) {
+			// Any other name for the site (a standby's own hostname, the
+			// LAN address) is not indexed as a second copy of it.
+			hd.Set("X-Robots-Tag", "noindex")
 		}
 		if isHTTPS(r) {
 			hd.Set("Strict-Transport-Security", "max-age=31536000")
@@ -361,6 +380,17 @@ type messagePage struct {
 func (a *App) renderMessage(w http.ResponseWriter, r *http.Request, status int, text string) {
 	lang := detectLang(r)
 	a.render(w, status, "message", messagePage{base: a.base(r, lang, ""), Text: text})
+}
+
+// startJobs starts the background work. A standby runs none of it: its data
+// is the primary's and is replaced by the next copy.
+func (a *App) startJobs(ctx context.Context) {
+	if a.cfg.Standby {
+		return
+	}
+	a.background(func() { a.sweeper(ctx) })
+	a.background(func() { a.priceRefresher(ctx) })
+	a.background(func() { a.shrinkStoredImages(ctx) })
 }
 
 // sweeper drops expired reservations and sends reminders before expiry.
