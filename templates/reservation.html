@@ -17,12 +17,15 @@
 
   {{if .Card.Discogs}}{{template "grading" .}}{{end}}
 
-  <h2>{{t .Lang "res_ship_to"}}</h2>
-  <p class="ship-note">{{t .Lang "res_ship_own"}}</p>
+  <h2>{{t .Lang "ship_rules_title"}}</h2>
+  <h3 class="ship-sub">{{t .Lang "ship_own_title"}}</h3>
+  <p>{{t .Lang "ship_rule_own"}}</p>
+  <h3 class="ship-sub">{{t .Lang "ship_remote_title"}}</h3>
   {{if .FixedRegion}}
-  <p class="ship-note">{{tf .Lang "res_ship_fixed" (region .Lang (index .Regions 0).Code)}}</p>
+  <p>{{tf .Lang "res_ship_fixed" (region .Lang (index .Regions 0).Code)}}</p>
+  <p><strong>{{t .Lang "ship_rule_any"}}</strong></p>
   {{else}}
-  <p class="ship-note">{{t .Lang "res_ship_hint"}}</p>
+  <p>{{t .Lang "res_ship_hint"}}</p>
   {{/* WAI-ARIA tabs pattern: tablist > tab (aria-selected, aria-controls,
        roving tabindex, arrow keys in app.js) and a tabpanel per address. */}}
   <div class="tabs" role="tablist" aria-label="{{t .Lang "res_ship_to"}}">

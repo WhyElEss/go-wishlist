@@ -291,8 +291,11 @@ table.items.save-failed { outline: 2px solid var(--danger); }
 /* Delivery notes: the address rules guests must not miss. */
 .ship-rules { margin: 4px 0 20px; padding: 14px 18px; border-radius: 10px; background: var(--bg); }
 .ship-rules h3 { margin: 0 0 6px; font-size: 1rem; }
-.ship-rules ul { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
-.ship-note { font-weight: 700; color: var(--text); }
+.ship-rules h4 { margin: 12px 0 4px; font-size: .95rem; }
+.ship-rules p { margin: 0; }
+.ship-rules .ship-any { margin-top: 14px; }
+.ship-sub { margin: 14px 0 4px; font-size: 1rem; }
+.ship-sub + p { margin-top: 0; }
 .email-field { font-size: 1.05rem; }
 .email-field input { font-size: 1.05rem; padding: 12px 14px; }
 .testmail { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }

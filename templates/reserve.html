@@ -17,11 +17,11 @@
   <p>{{tf .Lang "reserve_explain" (days .Lang .Days)}}</p>
   <div class="ship-rules">
     <h3>{{t .Lang "ship_rules_title"}}</h3>
-    <ul>
-      <li>{{t .Lang "ship_rule_own"}}</li>
-      <li>{{t .Lang "ship_rule_remote"}}</li>
-      <li>{{t .Lang "ship_rule_fixed"}}</li>
-    </ul>
+    <h4>{{t .Lang "ship_own_title"}}</h4>
+    <p>{{t .Lang "ship_rule_own"}}</p>
+    <h4>{{t .Lang "ship_remote_title"}}</h4>
+    <p>{{t .Lang "ship_rule_remote"}}</p>
+    <p class="ship-any"><strong>{{t .Lang "ship_rule_any"}}</strong></p>
   </div>
   <form method="post" action="/item/{{.Card.ID}}/reserve" class="form"{{if .EmailEnabled}} data-require-email{{end}}>
     {{if .EmailEnabled}}
